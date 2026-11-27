@@ -23,6 +23,7 @@
     .item-btns{display:flex;gap:8px}
     .btn-del{background:#ef4444}
     .btn-edit{background:#f59e0b}
+    #downloadApkBtn{padding:12px 16px;font-size:16px;background:#10b981;color:#fff;border:none;border-radius:10px;position:fixed;bottom:24px;right:20px;z-index:999}
   </style>
 </head>
 <body>
@@ -41,58 +42,12 @@
   </div>
   <div id="listBox"></div>
 </div>
+<a id="downloadApkBtn" href="songji.apk" download>下载APK安装包</a>
 
-<script type="module">
-import { LocalNotifications } from '@capacitor/local-notifications';
-
+<script>
 const STORAGE_KEY = "song-note-list";
 let list = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
 let editId = null;
-
-// 请求通知权限
-async function requestNotifyPerm() {
-  const { display } = await LocalNotifications.requestPermissions();
-  if (display !== 'granted') {
-    console.log("未拿到通知权限");
-  }
-}
-
-// 一次性取消该事件的两条通知
-async function cancelTwoNotify(itemId) {
-  const id1 = Number(itemId);
-  const id2 = Number(itemId) + 1000000;
-  await LocalNotifications.cancel({ notifications: [{id:id1},{id:id2}] });
-}
-
-// 安排两条提醒：提前10分钟、到点
-async function scheduleTwoNotify(itemId, title, targetTimeStr) {
-  const target = new Date(targetTimeStr);
-  const now = new Date();
-  const preTime = new Date(target.getTime() - 10 * 60 * 1000); // 提前10分钟
-
-  if (target <= now) return; // 已经过去，不安排提醒
-
-  const idPre = Number(itemId) + 1000000;
-  const idOnTime = Number(itemId);
-
-  const notifyList = [];
-  if(preTime > now){
-    notifyList.push({
-      id: idPre,
-      title: "宋记倒数记事本",
-      body: `【提醒】${title} 还有10分钟就到啦！`,
-      schedule: { at: preTime }
-    })
-  }
-  notifyList.push({
-    id: idOnTime,
-    title: "宋记倒数记事本",
-    body: `【到点】${title} 时间到！`,
-    schedule: { at: target }
-  })
-
-  await LocalNotifications.schedule({ notifications: notifyList });
-}
 
 function render() {
   const box = document.getElementById("listBox");
@@ -136,21 +91,16 @@ function formatTime(str){
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`
 }
 
-window.addItem = async function(){
+function addItem(){
   const title = document.getElementById("title").value.trim();
   const time = document.getElementById("targetTime").value;
   if(!title || !time) return alert("请填写完整");
   if(editId){
-    // 修改：先取消旧两条通知，再新建
-    await cancelTwoNotify(editId);
     const idx = list.findIndex(x=>x.id === editId);
     list[idx] = {...list[idx], title, time};
-    await scheduleTwoNotify(editId, title, time);
     editId = null;
   }else{
-    const newId = Date.now().toString();
-    list.push({id: newId, title, time});
-    await scheduleTwoNotify(newId, title, time);
+    list.push({id:Date.now().toString(), title, time});
   }
   save();
   render();
@@ -158,15 +108,14 @@ window.addItem = async function(){
   document.getElementById("targetTime").value = "";
 }
 
-window.delItem = async function(id){
+function delItem(id){
   if(!confirm("确定删除？"))return;
-  await cancelTwoNotify(id);
   list = list.filter(x=>x.id !== id);
   save();
   render();
 }
 
-window.editItem = function(id){
+function editItem(id){
   const data = list.find(x=>x.id === id);
   document.getElementById("title").value = data.title;
   document.getElementById("targetTime").value = data.time;
@@ -181,7 +130,6 @@ function save(){
 setInterval(()=>render(), 60000);
 
 render();
-requestNotifyPerm();
 </script>
 </body>
 </html>
