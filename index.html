@@ -3,60 +3,185 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>倒数日记</title>
-  <link rel="stylesheet" href="style.css">
+  <title>宋记倒数记事本</title>
   <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#2563eb">
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box;font-family:system-ui}
+    body{background:#f4f7fa;padding:16px;padding-bottom:100px}
+    .container{max-width:600px;margin:0 auto}
+    h1{text-align:center;color:#222;margin-bottom:20px;font-size:22px}
+    .add-box{background:#fff;padding:16px;border-radius:12px;margin-bottom:20px;box-shadow:0 2px 8px #00000012}
+    .row{margin:10px 0}
+    label{display:block;margin-bottom:4px;color:#444;font-size:14px}
+    input{width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;font-size:16px}
+    .btn{padding:10px 16px;border:none;border-radius:8px;background:#2563eb;color:#fff;font-size:16px;margin-top:8px;width:100%}
+    .item{background:#fff;padding:16px;border-radius:12px;margin:12px 0;box-shadow:0 2px 8px #00000012}
+    .item-title{font-size:18px;font-weight:600;margin-bottom:6px}
+    .item-time{color:#666;font-size:14px;margin-bottom:6px}
+    .item-desc{color:#2563eb;font-size:16px;margin-bottom:10px}
+    .item-btns{display:flex;gap:8px}
+    .btn-del{background:#ef4444}
+    .btn-edit{background:#f59e0b}
+  </style>
 </head>
 <body>
-  <div class="container">
-    <h1>倒数日记</h1>
-    <div class="control-row">
-      <input type="text" id="eventName" placeholder="输入事件名称">
-      <input type="datetime-local" id="eventTime">
-      <button id="addBtn">添加事件</button>
-      <button id="clearAllBtn">清空全部</button>
-      <button id="themeBtn">🌙</button>
-      <button id="remindBtn">设置提醒</button>
-
+<div class="container">
+  <h1>宋记倒数记事本</h1>
+  <div class="add-box">
+    <div class="row">
+      <label>事件名称</label>
+      <input type="text" id="title" placeholder="输入事件名称">
     </div>
-    <div id="list"></div>
+    <div class="row">
+      <label>目标时间（精确到时分）</label>
+      <input type="datetime-local" id="targetTime">
+    </div>
+    <button class="btn" onclick="addItem()">添加事件</button>
   </div>
-  <script src="app.js"></script>
- 
+  <div id="listBox"></div>
+</div>
 
-<!-- 新增提醒代码，全部包在这里面 -->
-<script>
+<script type="module">
+import { LocalNotifications } from '@capacitor/local-notifications';
+
+const STORAGE_KEY = "song-note-list";
+let list = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+let editId = null;
+
 // 请求通知权限
-async function requestNotifyPermission() {
-  if (!('Notification' in window)) {
-    alert("你的浏览器不支持通知");
-    return false;
-  }
-  const res = await Notification.requestPermission();
-  return res === "granted";
-}
-
-// 弹出通知
-function showNotification(title, body) {
-  if (Notification.permission === "granted") {
-    new Notification(title, {
-      body: body,
-      icon: "icons/icon-192.png"
-    });
+async function requestNotifyPerm() {
+  const { display } = await LocalNotifications.requestPermissions();
+  if (display !== 'granted') {
+    console.log("未拿到通知权限");
   }
 }
 
-// 通知按钮点击事件
-document.getElementById('remindBtn').onclick = async ()=>{
-  const ok = await requestNotifyPermission();
-  if(!ok) return alert("需要允许通知权限才能收到提醒");
-  // 30秒后触发提醒测试
-  setTimeout(()=>{
-    showNotification("倒数日记提醒", "设置的事件时间到啦！");
-  }, 30 * 1000);
+// 一次性取消该事件的两条通知
+async function cancelTwoNotify(itemId) {
+  const id1 = Number(itemId);
+  const id2 = Number(itemId) + 1000000;
+  await LocalNotifications.cancel({ notifications: [{id:id1},{id:id2}] });
 }
+
+// 安排两条提醒：提前10分钟、到点
+async function scheduleTwoNotify(itemId, title, targetTimeStr) {
+  const target = new Date(targetTimeStr);
+  const now = new Date();
+  const preTime = new Date(target.getTime() - 10 * 60 * 1000); // 提前10分钟
+
+  if (target <= now) return; // 已经过去，不安排提醒
+
+  const idPre = Number(itemId) + 1000000;
+  const idOnTime = Number(itemId);
+
+  const notifyList = [];
+  if(preTime > now){
+    notifyList.push({
+      id: idPre,
+      title: "宋记倒数记事本",
+      body: `【提醒】${title} 还有10分钟就到啦！`,
+      schedule: { at: preTime }
+    })
+  }
+  notifyList.push({
+    id: idOnTime,
+    title: "宋记倒数记事本",
+    body: `【到点】${title} 时间到！`,
+    schedule: { at: target }
+  })
+
+  await LocalNotifications.schedule({ notifications: notifyList });
+}
+
+function render() {
+  const box = document.getElementById("listBox");
+  box.innerHTML = "";
+  const now = new Date().getTime();
+  list.forEach(item=>{
+    const t = new Date(item.time).getTime();
+    let text;
+    if(t > now){
+      text = `⏳ 距离该事件还有：${calcDiff(now, t)}`;
+    }else{
+      text = `✅ 已经过去：${calcDiff(t, now)}`;
+    }
+    const div = document.createElement("div");
+    div.className = "item";
+    div.innerHTML = `
+      <div class="item-title">${item.title}</div>
+      <div class="item-time">${formatTime(item.time)}</div>
+      <div class="item-desc">${text}</div>
+      <div class="item-btns">
+        <button class="btn btn-edit" onclick="editItem('${item.id}')">修改</button>
+        <button class="btn btn-del" onclick="delItem('${item.id}')">删除</button>
+      </div>
+    `
+    box.appendChild(div);
+  })
+}
+
+function calcDiff(start, end){
+  let s = end - start;
+  const day = Math.floor(s / (1000*60*60*24));
+  s = s % (1000*60*60*24);
+  const hour = Math.floor(s / (1000*60*60));
+  s = s % (1000*60*60);
+  const min = Math.floor(s / (1000*60));
+  return `${day}天 ${hour}时 ${min}分`
+}
+
+function formatTime(str){
+  const d = new Date(str);
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`
+}
+
+window.addItem = async function(){
+  const title = document.getElementById("title").value.trim();
+  const time = document.getElementById("targetTime").value;
+  if(!title || !time) return alert("请填写完整");
+  if(editId){
+    // 修改：先取消旧两条通知，再新建
+    await cancelTwoNotify(editId);
+    const idx = list.findIndex(x=>x.id === editId);
+    list[idx] = {...list[idx], title, time};
+    await scheduleTwoNotify(editId, title, time);
+    editId = null;
+  }else{
+    const newId = Date.now().toString();
+    list.push({id: newId, title, time});
+    await scheduleTwoNotify(newId, title, time);
+  }
+  save();
+  render();
+  document.getElementById("title").value = "";
+  document.getElementById("targetTime").value = "";
+}
+
+window.delItem = async function(id){
+  if(!confirm("确定删除？"))return;
+  await cancelTwoNotify(id);
+  list = list.filter(x=>x.id !== id);
+  save();
+  render();
+}
+
+window.editItem = function(id){
+  const data = list.find(x=>x.id === id);
+  document.getElementById("title").value = data.title;
+  document.getElementById("targetTime").value = data.time;
+  editId = id;
+}
+
+function save(){
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+}
+
+// 每分钟刷新倒计时
+setInterval(()=>render(), 60000);
+
+render();
+requestNotifyPerm();
 </script>
-
-
 </body>
 </html>
