@@ -1,159 +1,62 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<link rel="manifest" href="./manifest.json">
-<title>提醒小工具</title>
-<style>
-*{box-sizing:border-box;margin:0;padding:0;font-family:system-ui}
-body{padding:16px;max-width:600px;margin:0 auto}
-.box{background:#f7f8fa;border-radius:14px;padding:16px;margin-bottom:16px}
-input{width:100%;padding:12px;margin:8px 0;border:1px solid #ddd;border-radius:8px;font-size:16px}
-button{padding:12px 16px;border:none;border-radius:8px;background:#2563eb;color:#fff;font-size:16px;margin:4px;cursor:pointer}
-.btn-del{background:#ef4444}
-.item{padding:12px;border-bottom:1px solid #eee;display:flex;justify-content:space-between;align-items:center}
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>倒数日记</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="manifest" href="manifest.json">
 </head>
 <body>
-<div class="box">
-  <h3>新建提醒</h3>
-  <input type="text" id="title" placeholder="要做什么事">
-  <input type="datetime-local" id="targetTime">
-  <button onclick="addRemind()">添加提醒（需要先允许通知权限）</button>
-  <button onclick="requestNotify()">开启通知权限</button>
-</div>
+  <div class="container">
+    <h1>倒数日记</h1>
+    <div class="control-row">
+      <input type="text" id="eventName" placeholder="输入事件名称">
+      <input type="datetime-local" id="eventTime">
+      <button id="addBtn">添加事件</button>
+      <button id="clearAllBtn">清空全部</button>
+      <button id="themeBtn">🌙</button>
+      <button id="remindBtn">设置提醒</button>
 
-<div class="box">
-  <h3>我的提醒列表</h3>
-  <div id="list"></div>
-</div>
+    </div>
+    <div id="list"></div>
+  </div>
+  <script src="app.js"></script>
+ 
 
-<!-- 原来的APK下载按钮 -->
-<div style="padding:20px;">
-  <a href="./app.apk" download 
-     style="display:block;margin:0 auto;padding:15px 20px;background:#2563eb;color:#fff;text-align:center;border-radius:12px;text-decoration:none;font-size:18px;font-weight:bold;">
-    📥 下载安卓安装包（APK）
-  </a>
-  <p style="text-align:center;color:#888;font-size:13px;margin-top:10px;">安卓手机安装时，请允许「未知来源应用」权限</p>
-</div>
-
+<!-- 新增提醒代码，全部包在这里面 -->
 <script>
-// 通知权限申请
-async function requestNotify(){
+// 请求通知权限
+async function requestNotifyPermission() {
+  if (!('Notification' in window)) {
+    alert("你的浏览器不支持通知");
+    return false;
+  }
   const res = await Notification.requestPermission();
-  if(res === "granted") alert("✅ 通知权限已开启！");
-  else alert("❌ 通知权限被拒绝，无法弹出提醒");
+  return res === "granted";
 }
 
-// 提醒数组，本地存储
-let reminds = JSON.parse(localStorage.getItem("reminds")) || [];
-let timers = {};
-
-// 渲染列表
-function render(){
-  const wrap = document.getElementById("list");
-  wrap.innerHTML = "";
-  reminds.forEach((item,idx)=>{
-    const div = document.createElement("div");
-    div.className = "item";
-    div.innerHTML = `
-      <div>
-        <div>${item.title}</div>
-        <div style="font-size:13px;color:#666">${item.timeStr}</div>
-      </div>
-      <button class="btn-del" onclick="delRemind(${idx})">删除</button>
-    `
-    wrap.appendChild(div);
-  })
-}
-
-// 添加提醒
-function addRemind(){
-  const title = document.getElementById("title").value.trim();
-  const timeVal = document.getElementById("targetTime").value;
-  if(!title || !timeVal){
-    alert("填写事项和时间");return;
-  }
-  const target = new Date(timeVal).getTime();
-  const now = Date.now();
-  if(target <= now){
-    alert("时间不能是过去的！");return;
-  }
-  const obj = {
-    id: Date.now(),
-    title,
-    target,
-    timeStr: timeVal
-  }
-  reminds.push(obj);
-  save();
-  startTimer(obj);
-  render();
-  document.getElementById("title").value = "";
-  document.getElementById("targetTime").value = "";
-}
-
-// 启动两个定时：提前10分钟、到点
-function startTimer(item){
-  const tenMin = item.target - 10*60*1000;
-  const delay1 = tenMin - Date.now();
-  const delay2 = item.target - Date.now();
-  const icon = "./icon-192.png";
-
-  // 提前10分钟通知
-  if(delay1 > 0){
-    timers[item.id+"_10"] = setTimeout(()=>{
-      new Notification("⏰ 还有10分钟："+item.title,{
-        body: "准备一下，时间快到了",
-        icon,
-        silent:true // 静音，不响铃
-      })
-    }, delay1)
-  }
-  // 到点通知
-  if(delay2 >0){
-    timers[item.id+"_ok"] = setTimeout(()=>{
-      new Notification("✅ 时间到："+item.title,{
-        body: "该去做这件事啦",
-        icon,
-        silent:true
-      })
-    }, delay2)
+// 弹出通知
+function showNotification(title, body) {
+  if (Notification.permission === "granted") {
+    new Notification(title, {
+      body: body,
+      icon: "icons/icon-192.png"
+    });
   }
 }
 
-// 删除提醒，清除定时器
-function delRemind(idx){
-  const item = reminds[idx];
-  clearTimeout(timers[item.id+"_10"]);
-  clearTimeout(timers[item.id+"_ok"]);
-  reminds.splice(idx,1);
-  save();
-  render();
+// 通知按钮点击事件
+document.getElementById('remindBtn').onclick = async ()=>{
+  const ok = await requestNotifyPermission();
+  if(!ok) return alert("需要允许通知权限才能收到提醒");
+  // 30秒后触发提醒测试
+  setTimeout(()=>{
+    showNotification("倒数日记提醒", "设置的事件时间到啦！");
+  }, 30 * 1000);
 }
-
-// 保存本地
-function save(){
-  localStorage.setItem("reminds",JSON.stringify(reminds));
-}
-
-// 页面刷新后，重新加载所有定时器
-function initLoad(){
-  reminds.forEach(item=>{
-    const now = Date.now();
-    if(item.target > now){
-      startTimer(item);
-    }
-  })
-  render();
-}
-
-// 注册service worker（保持你原来的sw.js）
-if('serviceWorker' in navigator){
-  navigator.serviceWorker.register('./sw.js')
-}
-initLoad();
 </script>
+
+
 </body>
 </html>
